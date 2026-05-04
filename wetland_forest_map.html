@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wetland & Forest Field Sites</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600&family=DM+Mono:wght@300;400&display=swap');
+
+  :root {
+    --bg:        #f4f0e8;
+    --panel:     #ede9df;
+    --border:    #c8c0ae;
+    --land:      #ddd5c0;
+    --land-edge: #b8ad97;
+    --ocean:     #b8cfd8;
+    --grid:      #a8bfc9;
+    --wetland:   #3a82a8;
+    --forest:    #4a8c5c;
+    --text:      #2e2a22;
+    --muted:     #7a7060;
+    --accent:    #8c6020;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  header {
+    width: 100%;
+    padding: 28px 48px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .title-block h1 {
+    font-family: 'Playfair Display', serif;
+    font-size: 2rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: #1e1c18;
+    line-height: 1.1;
+  }
+
+  .title-block p {
+    font-size: 0.7rem;
+    color: var(--muted);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin-top: 6px;
+  }
+
+  .legend {
+    display: flex;
+    gap: 28px;
+    align-items: center;
+    padding-bottom: 4px;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.68rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .legend-dot {
+    border-radius: 50%;
+    border: 2px solid;
+    flex-shrink: 0;
+  }
+
+  .legend-dot.wetland {
+    width: 12px; height: 12px;
+    background: rgba(58, 130, 168, 0.2);
+    border-color: var(--wetland);
+  }
+
+  .legend-dot.forest {
+    width: 12px; height: 12px;
+    background: rgba(74, 140, 92, 0.2);
+    border-color: var(--forest);
+  }
+
+  .legend-size {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .size-dots {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .size-dot {
+    border-radius: 50%;
+    background: var(--muted);
+    opacity: 0.6;
+  }
+
+  .graticule {
+    fill: none;
+    stroke: var(--grid);
+    stroke-width: 0.4;
+  }
+
+  .sphere {
+    fill: var(--ocean);
+  }
+
+  .land {
+    fill: var(--land);
+    stroke: var(--land-edge);
+    stroke-width: 0.5;
+  }
+
+  .border {
+    fill: none;
+    stroke: var(--land-edge);
+    stroke-width: 0.25;
+  }
+
+  .site-dot {
+    cursor: pointer;
+    transition: opacity 0.2s;
+  }
+
+  .site-dot:hover { opacity: 0.85; }
+
+  /* Tooltip */
+  #tooltip {
+    position: fixed;
+    background: #ede9df;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 14px;
+    font-size: 0.68rem;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+    max-width: 200px;
+    z-index: 100;
+    line-height: 1.7;
+  }
+
+  #tooltip.show { opacity: 1; }
+
+  #tooltip .tt-type {
+    font-family: 'Playfair Display', serif;
+    font-size: 0.85rem;
+    margin-bottom: 4px;
+  }
+
+  #tooltip .tt-type.wetland { color: var(--wetland); }
+  #tooltip .tt-type.forest  { color: var(--forest);  }
+
+  #tooltip .tt-coords { color: var(--muted); font-size: 0.62rem; letter-spacing: 0.04em; }
+  #tooltip .tt-dur    { color: var(--accent); margin-top: 2px; }
+
+  #map-wrap {
+    width: 100%;
+    max-width: 1300px;
+    padding: 24px 32px 0;
+    position: relative;
+  }
+
+  svg#map {
+    width: 100%;
+    height: auto;
+    display: block;
+    cursor: grab;
+  }
+
+  svg#map:active {
+    cursor: grabbing;
+  }
+
+  #zoom-controls {
+    position: absolute;
+    top: 36px;
+    right: 48px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    z-index: 10;
+  }
+
+  #zoom-controls button {
+    width: 32px;
+    height: 32px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 1.1rem;
+    line-height: 1;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s, border-color 0.15s;
+    font-family: 'DM Mono', monospace;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.10);
+  }
+
+  #zoom-controls button:hover {
+    background: var(--panel);
+    border-color: var(--muted);
+  }
+
+  #btn-reset { font-size: 0.85rem; }
+
+  #zoom-hint {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.6rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    opacity: 0.7;
+    pointer-events: none;
+  }
+
+  footer {
+    width: 100%;
+    padding: 14px 48px;
+    margin-top: 10px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.62rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="title-block">
+    <h1>Wetland &amp; Forest Field Sites</h1>
+    <p>Global distribution — duration-scaled markers</p>
+  </div>
+  <div class="legend">
+    <div class="legend-item">
+      <div class="legend-dot wetland"></div>
+      Wetland
+    </div>
+    <div class="legend-item">
+      <div class="legend-dot forest"></div>
+      Forest
+    </div>
+    <div class="legend-item legend-size">
+      <div class="size-dots">
+        <div class="size-dot" style="width:6px;height:6px;"></div>
+        <div class="size-dot" style="width:11px;height:11px;"></div>
+        <div class="size-dot" style="width:18px;height:18px;"></div>
+      </div>
+      Duration (yrs)
+    </div>
+  </div>
+</header>
+
+<div id="map-wrap">
+  <svg id="map" viewBox="0 0 960 500" xmlns="http://www.w3.org/2000/svg"></svg>
+  <div id="zoom-controls">
+    <button id="btn-zoom-in"  title="Zoom in">+</button>
+    <button id="btn-reset"    title="Reset view">⌂</button>
+    <button id="btn-zoom-out" title="Zoom out">−</button>
+  </div>
+  <div id="zoom-hint">Scroll or pinch to zoom · Drag to pan</div>
+</div>
+
+<div id="tooltip"></div>
+
+<footer>
+  <span>Hover dots for detail</span>
+  <span>Projection: Natural Earth</span>
+</footer>
+
+<script>
+const DATA = [
+  {type:"Wetland", lat:40.79, lon:-74.08, dur:4},
+  {type:"Wetland", lat:43.30, lon:-78.80, dur:3},
+  {type:"Wetland", lat:39.05, lon:-76.79, dur:5},
+  {type:"Wetland", lat:46.50, lon:-100.50, dur:5.7},
+  {type:"Wetland", lat:33.50, lon:123.00, dur:3},
+  {type:"Wetland", lat:41.99, lon:12.05, dur:5},
+  {type:"Wetland", lat:41.33, lon:-71.88, dur:14},
+  {type:"Wetland", lat:41.64, lon:-71.31, dur:2},
+  {type:"Wetland", lat:27.24, lon:-81.14, dur:7},
+  {type:"Wetland", lat:62.00, lon:15.00, dur:0.5},
+  {type:"Wetland", lat:-25.00, lon:133.00, dur:7},
+  {type:"Forest",  lat:55.50, lon:-127.50, dur:24},
+  {type:"Forest",  lat:11.00, lon:76.00, dur:20},
+  {type:"Forest",  lat:36.90, lon:-89.60, dur:1},
+  {type:"Forest",  lat:37.10, lon:-3.39, dur:2},
+  {type:"Forest",  lat:-37.60, lon:145.80, dur:8},
+  {type:"Forest",  lat:39.00, lon:-82.50, dur:5},
+  {type:"Forest",  lat:52.00, lon:-71.00, dur:40},
+  {type:"Forest",  lat:49.80, lon:15.50, dur:22},
+  {type:"Forest",  lat:-48.00, lon:-72.00, dur:null},
+  {type:"Forest",  lat:-51.50, lon:-72.50, dur:5},
+  {type:"Forest",  lat:23.70, lon:121.00, dur:0.5},
+  {type:"Forest",  lat:49.65, lon:-125.45, dur:5},
+  {type:"Forest",  lat:62.50, lon:15.50, dur:2},
+  {type:"Forest",  lat:49.20, lon:22.50, dur:0.5},
+  {type:"Forest",  lat:47.38, lon:-94.04, dur:6},
+  {type:"Forest",  lat:58.50, lon:15.00, dur:2},
+];
+
+const WETLAND_COLOR = "#3a82a8";
+const FOREST_COLOR  = "#4a8c5c";
+
+const svg = d3.select("#map");
+const width = 960, height = 500;
+
+const projection = d3.geoNaturalEarth1()
+  .scale(153)
+  .translate([width / 2, height / 2]);
+
+const path = d3.geoPath().projection(projection);
+
+// Size scale
+const durations = DATA.map(d => d.dur).filter(d => d != null);
+const rScale = d3.scaleSqrt()
+  .domain([d3.min(durations), d3.max(durations)])
+  .range([4, 22]);
+
+// Defs for glow filters
+const defs = svg.append("defs");
+["wetland","forest"].forEach(t => {
+  const color = t === "wetland" ? WETLAND_COLOR : FOREST_COLOR;
+  const filter = defs.append("filter").attr("id", `glow-${t}`).attr("x","-50%").attr("y","-50%").attr("width","200%").attr("height","200%");
+  filter.append("feGaussianBlur").attr("in","SourceGraphic").attr("stdDeviation","2").attr("result","blur");
+  const merge = filter.append("feMerge");
+  merge.append("feMergeNode").attr("in","blur");
+  merge.append("feMergeNode").attr("in","SourceGraphic");
+});
+
+// Clipping rect so map doesn't overflow
+defs.append("clipPath").attr("id","map-clip")
+  .append("rect").attr("width", width).attr("height", height);
+
+// Main zoomable group
+const g = svg.append("g").attr("clip-path","url(#map-clip)");
+
+// ── Zoom behaviour ──────────────────────────────────────────────
+let currentTransform = d3.zoomIdentity;
+
+const zoom = d3.zoom()
+  .scaleExtent([1, 20])
+  .translateExtent([[0, 0],[width, height]])
+  .on("zoom", (event) => {
+    currentTransform = event.transform;
+    g.attr("transform", event.transform);
+    // Keep dots visually constant size regardless of zoom level
+    const k = event.transform.k;
+    svg.selectAll(".site-dot").each(function(d) {
+      const r = (d.dur != null ? rScale(d.dur) : 5) / k;
+      const pip = Math.min(2.5, (d.dur != null ? rScale(d.dur) : 5) * 0.4) / k;
+      const sw = 1.5 / k;
+      d3.select(this).select(".dot-ring")
+        .attr("r", r + 3 / k)
+        .attr("stroke-width", 0.8 / k);
+      d3.select(this).select(".dot-main")
+        .attr("r", r)
+        .attr("stroke-width", sw);
+      d3.select(this).select(".dot-pip")
+        .attr("r", pip);
+    });
+  });
+
+svg.call(zoom);
+
+// Zoom button controls
+function zoomBy(factor) {
+  svg.transition().duration(300).call(zoom.scaleBy, factor);
+}
+document.getElementById("btn-zoom-in").addEventListener("click", () => zoomBy(2));
+document.getElementById("btn-zoom-out").addEventListener("click", () => zoomBy(0.5));
+document.getElementById("btn-reset").addEventListener("click", () => {
+  svg.transition().duration(400).call(zoom.transform, d3.zoomIdentity);
+});
+
+// ── Map layers ─────────────────────────────────────────────────
+g.append("path")
+  .datum({type:"Sphere"})
+  .attr("class","sphere")
+  .attr("d", path);
+
+g.append("path")
+  .datum(d3.geoGraticule()())
+  .attr("class","graticule")
+  .attr("d", path);
+
+// Load topojson
+(function loadWorld() {
+  const s = document.createElement("script");
+  s.src = "https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js";
+  s.onload = () => {
+    fetch("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json")
+      .then(r => r.json())
+      .then(world => renderLand(world))
+      .catch(() => renderDots());
+  };
+  s.onerror = () => renderDots();
+  document.head.appendChild(s);
+})();
+
+function renderLand(world) {
+  g.selectAll(".land,.border").remove();
+
+  const land = topojson.feature(world, world.objects.land);
+  const borders = topojson.mesh(world, world.objects.countries, (a,b) => a !== b);
+
+  g.insert("path", ".graticule ~ *")
+    .datum(land)
+    .attr("class","land")
+    .attr("d", path);
+
+  g.append("path")
+    .datum(borders)
+    .attr("class","border")
+    .attr("d", path);
+
+  renderDots();
+}
+
+function renderDots() {
+  g.selectAll(".site-dot").remove();
+
+  const tooltip = document.getElementById("tooltip");
+  const sorted = [...DATA].sort((a,b) => (b.dur||0) - (a.dur||0));
+
+  sorted.forEach(d => {
+    const coords = projection([d.lon, d.lat]);
+    if (!coords) return;
+
+    const r = d.dur != null ? rScale(d.dur) : 5;
+    const color = d.type === "Wetland" ? WETLAND_COLOR : FOREST_COLOR;
+    const filterId = d.type === "Wetland" ? "glow-wetland" : "glow-forest";
+
+    const grp = g.append("g")
+      .attr("class","site-dot")
+      .attr("transform", `translate(${coords[0]},${coords[1]})`)
+      .datum(d);  // bind data for zoom handler
+
+    grp.append("circle")
+      .attr("class","dot-ring")
+      .attr("r", r + 3)
+      .attr("fill", "none")
+      .attr("stroke", color)
+      .attr("stroke-width", 0.8)
+      .attr("opacity", 0.25);
+
+    grp.append("circle")
+      .attr("class","dot-main")
+      .attr("r", r)
+      .attr("fill", color)
+      .attr("fill-opacity", 0.35)
+      .attr("stroke", color)
+      .attr("stroke-width", 1.5)
+      .attr("filter", `url(#${filterId})`);
+
+    grp.append("circle")
+      .attr("class","dot-pip")
+      .attr("r", Math.min(2.5, r * 0.4))
+      .attr("fill", color)
+      .attr("opacity", 0.9);
+
+    grp.on("mousemove", (event) => {
+      const typeClass = d.type === "Wetland" ? "wetland" : "forest";
+      tooltip.innerHTML = `
+        <div class="tt-type ${typeClass}">${d.type}</div>
+        <div class="tt-coords">${Math.abs(d.lat).toFixed(2)}°${d.lat>=0?'N':'S'}, ${Math.abs(d.lon).toFixed(2)}°${d.lon>=0?'E':'W'}</div>
+        ${d.dur != null ? `<div class="tt-dur">⏱ ${d.dur} yr${d.dur !== 1 ? 's' : ''}</div>` : '<div class="tt-dur" style="color:var(--muted)">Duration: N/A</div>'}
+      `;
+      tooltip.classList.add("show");
+      tooltip.style.left = (event.clientX + 14) + "px";
+      tooltip.style.top  = (event.clientY - 10) + "px";
+    }).on("mouseleave", () => tooltip.classList.remove("show"));
+  });
+}
+</script>
+</body>
+</html>
